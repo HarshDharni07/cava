@@ -233,6 +233,7 @@ async def health():
         "status": "ok",
         "service": "CAVA API",
         "pipeline_running": pipeline.running if pipeline else False,
+        "cloud_demo_mode": CLOUD_DEMO_MODE,
     }
 
 # ---------- Routers ----------
@@ -246,7 +247,10 @@ app.include_router(camera_mode.router)
 # ---------- System Control Endpoints ----------
 @app.get("/api/system/status")
 def get_system_status():
-    return {"running": pipeline.running if pipeline else False}
+    return {
+        "running": pipeline.running if pipeline else False,
+        "cloud_demo_mode": CLOUD_DEMO_MODE,
+    }
 
 @app.post("/api/system/start")
 def start_system():

@@ -13,11 +13,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   AlertTriangle, Camera, Square, TrendingUp,
-  Video, Users, Play, Wifi, WifiOff, Eye,
+  Video, Users, Play, Wifi, WifiOff, Eye, Info, Loader2,
 } from 'lucide-react';
 import { AreaChart, Area, ResponsiveContainer, Tooltip } from 'recharts';
 import { useTheme } from '../context/ThemeContext';
 import { API_BASE_URL, WS_BASE_URL } from '../../config/api';
+import { useBrowserVision, BrowserFrameData } from '../hooks/useBrowserVision';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -72,9 +73,33 @@ export default function LiveMonitoring() {
   const [activity, setActivity] = useState<ActivityPoint[]>([]);
   const [alerts, setAlerts] = useState<AlertRecord[]>([]);
   const [sysRunning, setSysRunning] = useState<boolean | null>(null);
+  const [cloudDemoMode, setCloudDemoMode] = useState(false);
   const [wsConnected, setWsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
   const lastActivityUpdate = useRef<number>(0);  // throttle chart to 2fps
+
+  const pushFrameToUI = useCallback((frame: FrameData | BrowserFrameData) => {
+    setFrameData(frame);
+    const nowMs = Date.now();
+    if (nowMs - lastActivityUpdate.current >= 500) {
+      lastActivityUpdate.current = nowMs;
+      const now = new Date();
+      const t = `${now.getMinutes()}:${String(now.getSeconds()).padStart(2, '0')}`;
+      setActivity(prev => {
+        const next = [...prev, { t, count: frame.detections.length }];
+        return next.length > 30 ? next.slice(next.length - 30) : next;
+      });
+    }
+  }, []);
+
+  const {
+    videoRef,
+    browserRunning,
+    modelLoading,
+    cameraError,
+    startBrowserVision,
+    stopBrowserVision,
+  } = useBrowserVision(pushFrameToUI);
 
   const fetchAlerts = useCallback(() => {
     fetch(`${API_BASE_URL}/api/alerts`)
@@ -86,7 +111,10 @@ export default function LiveMonitoring() {
   const fetchStatus = useCallback(() => {
     fetch(`${API_BASE_URL}/api/system/status`)
       .then(r => r.json())
-      .then(d => setSysRunning(d.running))
+      .then(d => {
+        setCloudDemoMode(Boolean(d.cloud_demo_mode));
+        setSysRunning(Boolean(d.running));
+      })
       .catch(() => setSysRunning(false));
   }, []);
 
@@ -95,6 +123,13 @@ export default function LiveMonitoring() {
     fetchAlerts();
 
     let reconnectTimer: ReturnType<typeof setTimeout>;
+    const alertPoll = setInterval(fetchAlerts, 15_000);
+
+    if (cloudDemoMode) {
+      return () => {
+        clearInterval(alertPoll);
+      };
+    }
 
     const connect = () => {
       const ws = new WebSocket(`${WS_BASE_URL}/ws/live`);
@@ -111,21 +146,10 @@ export default function LiveMonitoring() {
       ws.onmessage = (ev) => {
         try {
           const data = JSON.parse(ev.data);
-        if (data.pong) return;
-        const frame = data as FrameData;
-        setFrameData(frame);
-        setSysRunning(true);
-        // Throttle activity chart to 2fps — avoids re-rendering Recharts 30×/sec
-        const nowMs = Date.now();
-        if (nowMs - lastActivityUpdate.current >= 500) {
-          lastActivityUpdate.current = nowMs;
-          const now = new Date();
-          const t = `${now.getMinutes()}:${String(now.getSeconds()).padStart(2, '0')}`;
-          setActivity(prev => {
-            const next = [...prev, { t, count: frame.detections.length }];
-            return next.length > 30 ? next.slice(next.length - 30) : next;
-          });
-        }
+          if (data.pong) return;
+          const frame = data as FrameData;
+          setSysRunning(true);
+          pushFrameToUI(frame);
         } catch { /* skip */ }
       };
 
@@ -137,8 +161,6 @@ export default function LiveMonitoring() {
 
     connect();
 
-    const alertPoll = setInterval(fetchAlerts, 15_000);
-
     return () => { 
       clearTimeout(reconnectTimer);
       clearInterval(alertPoll); 
@@ -147,9 +169,21 @@ export default function LiveMonitoring() {
         wsRef.current.close(); 
       }
     };
-  }, [fetchStatus, fetchAlerts]);
+  }, [fetchStatus, fetchAlerts, cloudDemoMode, pushFrameToUI]);
+
+  const effectiveRunning = cloudDemoMode ? browserRunning : sysRunning;
 
   const toggleSystem = async () => {
+    if (cloudDemoMode) {
+      if (browserRunning) {
+        stopBrowserVision();
+        setFrameData(null);
+      } else {
+        await startBrowserVision();
+      }
+      return;
+    }
+
     const url = sysRunning
       ? `${API_BASE_URL}/api/system/stop`
       : `${API_BASE_URL}/api/system/start`;
@@ -203,31 +237,56 @@ export default function LiveMonitoring() {
             }`}>
             📍 {zoneLabel[zoneType] ?? zoneType}
           </div>
-          {/* WS badge */}
-          <div className={`flex items-center gap-1.5 text-xs px-2 py-1.5 rounded-lg border ${wsConnected
-            ? isDark ? 'border-green-500/30 text-green-400' : 'border-green-400 text-green-600'
-            : 'border-gray-600 text-gray-500'
+          {/* WS / Browser Mode badge */}
+          <div className={`flex items-center gap-1.5 text-xs px-2 py-1.5 rounded-lg border ${
+            (cloudDemoMode ? browserRunning : wsConnected)
+              ? isDark ? 'border-green-500/30 text-green-400' : 'border-green-400 text-green-600'
+              : 'border-gray-600 text-gray-500'
             }`}>
-            {wsConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
-            {wsConnected ? 'Live' : 'Offline'}
+            {(cloudDemoMode ? browserRunning : wsConnected) ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+            {cloudDemoMode ? (browserRunning ? 'Browser AI' : 'Demo Ready') : (wsConnected ? 'Live' : 'Offline')}
           </div>
           <button
             onClick={toggleSystem}
-            disabled={sysRunning === null}
-            className={`px-5 py-2 rounded-lg font-medium text-sm transition-all flex items-center gap-2 text-white disabled:opacity-50 ${sysRunning ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700'
+            disabled={!cloudDemoMode && sysRunning === null}
+            className={`px-5 py-2 rounded-lg font-medium text-sm transition-all flex items-center gap-2 text-white disabled:opacity-50 ${effectiveRunning ? 'bg-red-600 hover:bg-red-700' : 'bg-green-600 hover:bg-green-700'
               }`}
           >
-            {sysRunning ? <><Square className="w-4 h-4" /> Stop System</> : <><Play className="w-4 h-4" /> Start System</>}
+            {effectiveRunning ? <><Square className="w-4 h-4" /> Stop System</> : <><Play className="w-4 h-4" /> Start System</>}
           </button>
         </div>
       </div>
+
+      {cloudDemoMode && (
+        <div className={`flex items-start gap-3 px-4 py-3 rounded-xl border text-xs ${
+          isDark
+            ? 'bg-cyan-500/10 border-cyan-500/30 text-cyan-200'
+            : 'bg-amber-50 border-amber-300 text-amber-900'
+        }`}>
+          <Info className="w-4 h-4 shrink-0 mt-0.5" />
+          <div>
+            <span className="font-semibold">Cloud Portfolio Demo Mode (Client-Side AI):</span>{' '}
+            Clicking <b>Start System</b> requests your browser webcam locally — video never leaves your device.{' '}
+            <span className="opacity-80">
+              Note: Poorer camera feed quality, low lighting, or browser compression may result in lower detection accuracy compared to the full local YOLOv8n + ResNet-18 backend.
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* ── 2-column layout ── */}
       <div className="grid grid-cols-12 gap-5">
 
         {/* Left: video feed */}
         <div className="col-span-8">
-          <VideoFeed frameData={frameData} sysRunning={sysRunning} />
+          <VideoFeed
+            frameData={frameData}
+            sysRunning={effectiveRunning}
+            cloudDemoMode={cloudDemoMode}
+            videoRef={videoRef}
+            modelLoading={modelLoading}
+            cameraError={cameraError}
+          />
         </div>
 
         {/* Right: sidebar panels */}
@@ -352,7 +411,21 @@ export default function LiveMonitoring() {
 
 // ─── Video feed with bounding box overlays ────────────────────────────────────
 
-function VideoFeed({ frameData, sysRunning }: { frameData: FrameData | null; sysRunning: boolean | null }) {
+function VideoFeed({
+  frameData,
+  sysRunning,
+  cloudDemoMode,
+  videoRef,
+  modelLoading,
+  cameraError,
+}: {
+  frameData: FrameData | null;
+  sysRunning: boolean | null;
+  cloudDemoMode: boolean;
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  modelLoading: boolean;
+  cameraError: string | null;
+}) {
   const { theme } = useTheme();
   const isDark = theme === 'dark';
   const panel = isDark ? 'bg-[#0F131D] border-cyan-500/20' : 'bg-white border-amber-200';
@@ -368,12 +441,29 @@ function VideoFeed({ frameData, sysRunning }: { frameData: FrameData | null; sys
       <div className="relative aspect-video bg-black">
         {sysRunning ? (
           <>
-            {/* MJPEG stream */}
-            <img
-              src={`${API_BASE_URL}/stream/video`}
-              alt="Live Feed"
-              className="absolute inset-0 w-full h-full object-contain"
-            />
+            {cloudDemoMode ? (
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="absolute inset-0 w-full h-full object-contain"
+              />
+            ) : (
+              /* MJPEG stream */
+              <img
+                src={`${API_BASE_URL}/stream/video`}
+                alt="Live Feed"
+                className="absolute inset-0 w-full h-full object-contain"
+              />
+            )}
+
+            {modelLoading && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-cyan-300 z-10">
+                <Loader2 className="w-8 h-8 animate-spin" />
+                <p className="text-xs font-medium">Loading browser vision model…</p>
+              </div>
+            )}
 
             {/* Bounding boxes — label #id conf% */}
             {frameData && detections.map((det, i) => {
@@ -445,9 +535,19 @@ function VideoFeed({ frameData, sysRunning }: { frameData: FrameData | null; sys
             </div>
           </>
         ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-gray-500">
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-gray-500 px-6 text-center">
             <Camera className="w-12 h-12 opacity-30" />
-            <p className="text-sm">{sysRunning === null ? 'Connecting…' : 'System stopped — click Start System'}</p>
+            {cameraError ? (
+              <p className="text-sm text-red-400 max-w-md">{cameraError}</p>
+            ) : (
+              <p className="text-sm">
+                {!cloudDemoMode && sysRunning === null
+                  ? 'Connecting…'
+                  : cloudDemoMode
+                    ? 'Click Start System to test with your webcam'
+                    : 'System stopped — click Start System'}
+              </p>
+            )}
           </div>
         )}
       </div>
