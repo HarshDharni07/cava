@@ -20,13 +20,12 @@ load_dotenv(override=True)
 _start_time = time.time()   # used by /api/system/uptime
 
 # ---------- Pipeline Setup ----------
-from core.pipeline import Pipeline
-from engine.scene_model import SceneModel
 from services.db_service import db_service
 from db.connection import ensure_database, ensure_schema, seed_demo_data, SessionLocal
 
-# Global pipeline instance
-pipeline: Pipeline = None
+# Global pipeline instance (None when running in CLOUD_DEMO_MODE)
+pipeline = None
+CLOUD_DEMO_MODE = os.getenv("CLOUD_DEMO_MODE", "false").strip().lower() in {"1", "true", "yes"}
 
 
 import subprocess
@@ -178,29 +177,36 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[CAVA] PostgreSQL connection failed ({e}). Continuing in standalone mode...")
 
-    # Smart auto-detect: check USB phone → WiFi cam → saved DB source → laptop
-    db_config = _source_from_db()
-    source, detected_via = _auto_detect_source(db_config)
-    camera_id = _get_default_camera_id()
-    confidence = float(os.getenv("YOLO_CONFIDENCE", "0.5"))
+    if CLOUD_DEMO_MODE:
+        print("[CAVA] CLOUD_DEMO_MODE=true — skipping ML/camera pipeline (serving API + DB).")
+    else:
+        from core.pipeline import Pipeline
+        from engine.scene_model import SceneModel
 
-    print(f"[CAVA] Starting pipeline. Source={source} (via {detected_via}), Confidence={confidence}, CameraID={camera_id}")
+        # Smart auto-detect: check USB phone → WiFi cam → saved DB source → laptop
+        db_config = _source_from_db()
+        source, detected_via = _auto_detect_source(db_config)
+        camera_id = _get_default_camera_id()
+        confidence = float(os.getenv("YOLO_CONFIDENCE", "0.5"))
 
-    scene_model = SceneModel()
+        print(f"[CAVA] Starting pipeline. Source={source} (via {detected_via}), Confidence={confidence}, CameraID={camera_id}")
 
-    pipeline = Pipeline(
-        source=source,
-        confidence=confidence,
-        scene_model=scene_model,
-        db_service=db_service,
-        camera_id=camera_id,
-    )
-    pipeline.start()
+        scene_model = SceneModel()
+
+        pipeline = Pipeline(
+            source=source,
+            confidence=confidence,
+            scene_model=scene_model,
+            db_service=db_service,
+            camera_id=camera_id,
+        )
+        pipeline.start()
 
     yield
 
-    print("[CAVA] Shutting down pipeline...")
-    pipeline.stop()
+    if pipeline:
+        print("[CAVA] Shutting down pipeline...")
+        pipeline.stop()
 
 # ---------- App ----------
 app = FastAPI(

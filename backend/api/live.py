@@ -11,7 +11,7 @@ import asyncio
 import json
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from core.pipeline import get_latest_frame_data
+from shared import get_latest_frame_data
 
 router = APIRouter()
 

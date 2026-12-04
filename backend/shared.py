@@ -28,3 +28,21 @@ def get_jpeg_with_revision() -> tuple[bytes, int]:
     """Return (jpeg_bytes, revision). Callers can skip sending if revision unchanged."""
     with _jpeg_lock:
         return _latest_jpeg, _jpeg_revision
+
+
+# Latest processed frame telemetry (JSON-serializable dict)
+_latest_frame_data: dict = {}
+_frame_lock = threading.Lock()
+
+
+def get_latest_frame_data() -> dict:
+    """Thread-safe read of the latest processed frame data."""
+    with _frame_lock:
+        return dict(_latest_frame_data)
+
+
+def set_latest_frame_data(data: dict):
+    """Thread-safe write of frame data."""
+    global _latest_frame_data
+    with _frame_lock:
+        _latest_frame_data = data

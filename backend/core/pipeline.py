@@ -22,24 +22,7 @@ from .interaction import detect_interaction
 from .alert_engine import AlertEngine
 from .settings import get_settings
 from engine.scene_mapper import get_scene_from_detections
-from shared import set_latest_jpeg
-
-# Shared state — the latest processed frame data, updated every frame
-_latest_frame_data: dict = {}
-_frame_lock = threading.Lock()
-
-
-def get_latest_frame_data() -> dict:
-    """Thread-safe read of the latest processed frame data."""
-    with _frame_lock:
-        return dict(_latest_frame_data)
-
-
-def _set_latest_frame_data(data: dict):
-    """Thread-safe write of frame data."""
-    global _latest_frame_data
-    with _frame_lock:
-        _latest_frame_data = data
+from shared import set_latest_jpeg, get_latest_frame_data, set_latest_frame_data as _set_latest_frame_data
 
 
 class Pipeline:

@@ -167,7 +167,7 @@ def get_current_scene():
     No DB hit — reflects the camera's current frame instantly.
     Used by the SceneUnderstanding live widget.
     """
-    from core.pipeline import get_latest_frame_data
+    from shared import get_latest_frame_data
     data = get_latest_frame_data()
     if not data:
         return {
