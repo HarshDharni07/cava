@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { API_BASE_URL } from '../../config/api';
 
 export interface BrowserDetection {
   id: number;
@@ -56,6 +57,7 @@ export function useBrowserVision(onFrame: (frame: BrowserFrameData) => void) {
   const runningRef = useRef(false);
   const frameIdRef = useRef(0);
   const lastDetectRef = useRef(0);
+  const lastIngestRef = useRef(0);
   const fpsTimesRef = useRef<number[]>([]);
 
   const stop = useCallback(() => {
@@ -151,7 +153,7 @@ export function useBrowserVision(onFrame: (frame: BrowserFrameData) => void) {
               };
             });
 
-            onFrame({
+            const framePayload: BrowserFrameData = {
               frame_id: frameIdRef.current,
               timestamp: new Date().toISOString(),
               frame_width: video.videoWidth,
@@ -164,7 +166,29 @@ export function useBrowserVision(onFrame: (frame: BrowserFrameData) => void) {
               },
               interaction: inferInteraction(labels),
               detections,
-            });
+            };
+
+            onFrame(framePayload);
+
+            // Persist lightweight detection JSON (no images/video) every 5s so Detections/Overview/Analytics update live
+            const nowMs = Date.now();
+            if (detections.length > 0 && nowMs - lastIngestRef.current >= 5000) {
+              lastIngestRef.current = nowMs;
+              fetch(`${API_BASE_URL}/api/detections/ingest`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  timestamp: framePayload.timestamp,
+                  interaction: framePayload.interaction,
+                  scene: framePayload.scene,
+                  detections: detections.map(d => ({
+                    label: d.label,
+                    confidence: d.confidence,
+                    bbox: d.bbox,
+                  })),
+                }),
+              }).catch(() => {});
+            }
           } catch {
             // Skip transient frame errors
           }

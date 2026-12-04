@@ -478,3 +478,56 @@ def reseed_alerts(db: Session = Depends(get_db)):
             "error": str(e),
             "message": "Database offline or unreachable; skipping reseed.",
         }
+
+
+from pydantic import BaseModel
+from typing import List
+
+
+class _IngestDetection(BaseModel):
+    label: str
+    confidence: float
+    bbox: Optional[List[float]] = None
+
+
+class _IngestScene(BaseModel):
+    label: str = "workspace"
+    confidence: float = 0.8
+
+
+class _IngestPayload(BaseModel):
+    timestamp: Optional[str] = None
+    interaction: Optional[str] = None
+    scene: Optional[_IngestScene] = None
+    detections: List[_IngestDetection] = []
+
+
+@router.post("/detections/ingest")
+def ingest_browser_detections(payload: _IngestPayload, db: Session = Depends(get_db)):
+    """Persist throttled client-side Browser AI detections and scene snapshots to PostgreSQL."""
+    try:
+        from sqlalchemy import text as _text
+        cam_row = db.execute(_text("SELECT id FROM cameras ORDER BY created_at LIMIT 1")).first()
+        camera_id = str(cam_row[0]) if cam_row and cam_row[0] else None
+
+        frame_data = {
+            "camera_id": camera_id,
+            "timestamp": payload.timestamp or "",
+            "scene": {
+                "label": payload.scene.label if payload.scene else "indoor",
+                "confidence": payload.scene.confidence if payload.scene else 0.8,
+            },
+            "detections": [
+                {
+                    "label": d.label,
+                    "confidence": d.confidence,
+                    "bbox": d.bbox,
+                }
+                for d in payload.detections
+            ],
+        }
+        db_service.save_detections(db, frame_data, interaction=payload.interaction)
+        return {"saved": len(payload.detections)}
+    except Exception as e:
+        print(f"[API] Detection ingest error: {e}")
+        return {"saved": 0}
