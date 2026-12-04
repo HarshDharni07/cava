@@ -1,0 +1,19 @@
+{
+  "name": "cava-workspace",
+  "private": true,
+  "workspaces": [
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently -n frontend,backend \"npm run dev -w cava-frontend\" \"node scripts/run-backend.js\"",
+    "all": "concurrently -n frontend,backend \"npm run dev -w cava-frontend\" \"node scripts/run-backend.js\"",
+    "backend": "node scripts/run-backend.js",
+    "frontend": "npm run dev -w cava-frontend"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "optionalDependencies": {
+    "@rollup/rollup-win32-x64-msvc": "^4.68.5"
+  }
+}

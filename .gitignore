@@ -1,0 +1,84 @@
+# ==========================================
+# CAVA Project .gitignore
+# ==========================================
+
+# ── 1. Extracted Files & Backups ──
+removed_files/
+cava_initial_plan
+*.tar
+*.tar.gz
+*.zip
+
+# ── 2. Environment Variables & Secrets ──
+.env
+*.env
+*.env.local
+*.env.*.local
+!.env.example
+
+# ── 3. Python Virtual Environments ──
+venv/
+.venv/
+venv*/
+.venv*/
+*/venv/
+*/.venv/
+*/venv*/
+*/.venv*/
+ENV/
+env/
+
+# ── 4. Python Caches & Bytecode ──
+__pycache__/
+*/__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# ── 5. Node & Frontend Dependencies ──
+node_modules/
+*/node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# ── 6. Frontend Build Outputs ──
+dist/
+*/dist/
+.vite/
+*/.vite/
+
+# ── 7. Logs & Databases ──
+logs/
+*/logs/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+
+# ── 8. IDE, OS & Editor Artifacts ──
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+.DS_Store
+Thumbs.db
+Desktop.ini
