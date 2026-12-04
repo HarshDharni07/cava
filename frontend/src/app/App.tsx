@@ -16,18 +16,35 @@ import SettingsView from './components/SettingsView';
 function AppContent() {
   const { theme, toggleTheme } = useTheme();
 
-  // Fix #8: fetch real camera count from /api/cameras every 30s
+  // Fix #8: fetch real camera count from /api/cameras every 30s (retry every 2s while backend boots)
   const [cameraStats, setCameraStats] = useState({ total: 0, online: 0 });
   useEffect(() => {
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
     const fetch_cameras = () => {
       fetch(`${API_BASE_URL}/api/cameras`)
-        .then(r => r.json())
-        .then(d => setCameraStats({ total: d.total, online: d.online }))
-        .catch(() => {});
+        .then(r => {
+          if (!r.ok) throw new Error('not ready');
+          return r.json();
+        })
+        .then(d => {
+          if (!cancelled) setCameraStats({ total: d.total, online: d.online });
+        })
+        .catch(() => {
+          if (!cancelled) {
+            retryTimer = setTimeout(fetch_cameras, 2_000);
+          }
+        });
     };
+
     fetch_cameras();
     const interval = setInterval(fetch_cameras, 30_000);
-    return () => clearInterval(interval);
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      clearInterval(interval);
+    };
   }, []);
 
   return (

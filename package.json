@@ -5,8 +5,8 @@
     "frontend"
   ],
   "scripts": {
-    "dev": "concurrently -n frontend,backend \"npm run dev -w cava-frontend\" \"node scripts/run-backend.js\"",
-    "all": "concurrently -n frontend,backend \"npm run dev -w cava-frontend\" \"node scripts/run-backend.js\"",
+    "dev": "concurrently -n frontend,backend \"node scripts/wait-for-backend.js\" \"node scripts/run-backend.js\"",
+    "all": "concurrently -n frontend,backend \"node scripts/wait-for-backend.js\" \"node scripts/run-backend.js\"",
     "backend": "node scripts/run-backend.js",
     "frontend": "npm run dev -w cava-frontend"
   },

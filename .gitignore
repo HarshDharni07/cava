@@ -82,3 +82,7 @@ logs/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# ── 9. Local Test Scripts ──
+test_selenium.py
+tests_local/
